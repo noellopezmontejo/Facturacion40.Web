@@ -187,21 +187,54 @@ export const generarXML = async (documento, emisor, receptor, detalles) => {
 
     totalRetenciones = parseFloat(roundDec(totalRetISR + totalRetIVA, 2));
 
+    // Helper de tolerancia SAT (CFDI40168) para validar si un importe de impuesto trasladado es válido para una Base y Tasa
+    const isTaxWithinSatTolerance = (baseVal, tasaVal, importeVal) => {
+        const base = parseFloat(baseVal) || 0;
+        const tasa = parseFloat(tasaVal) || 0;
+        const imp = parseFloat(importeVal) || 0;
+        if (tasa <= 0) return Math.abs(imp) < 0.001;
+        // Regla Anexo 20 CFDI 4.0: Base con 2 decimales -> rango [Base - 0.005, Base + 0.005)
+        const limInf = Math.floor(((base - 0.005) * tasa) * 100) / 100;
+        const limSup = Math.ceil(((base + 0.00499999) * tasa) * 100) / 100;
+        return imp >= limInf - 0.0001 && imp <= limSup + 0.0001;
+    };
+
+    // Si está en modo libre (ajuste_manual), respetar descuento manual si se envió
+    if (documento.ajuste_manual && documento.descuento !== undefined && documento.descuento !== null && conceptosArr.length > 0) {
+        const targetDesc = parseFloat(roundDec(parseFloat(documento.descuento) || 0, 2));
+        const diffDesc = parseFloat(roundDec(targetDesc - descuentoXml, 2));
+        if (Math.abs(diffDesc) >= 0.005) {
+            const lastConcept = conceptosArr[conceptosArr.length - 1];
+            const curDesc = parseFloat(lastConcept['@Descuento'] || 0);
+            const newDesc = parseFloat(roundDec(curDesc + diffDesc, 2));
+            if (newDesc > 0) {
+                lastConcept['@Descuento'] = roundDec(newDesc, 2);
+            } else {
+                lastConcept['@Descuento'] = undefined;
+            }
+            descuentoXml = targetDesc;
+        }
+    }
+
     if (documento.ajuste_manual && conceptosArr.length > 0) {
-        const diffSubtotal = parseFloat(documento.subtotal) - subtotalXml;
-        const diffTraslados = parseFloat(documento.total_impuestos_trasladados) - totalTraslados;
-        const diffRetenciones = parseFloat(documento.total_impuestos_retenidos) - totalRetenciones;
+        const diffSubtotal = parseFloat(roundDec(parseFloat(documento.subtotal) - subtotalXml, 2));
+        const diffTraslados = parseFloat(roundDec(parseFloat(documento.total_impuestos_trasladados) - totalTraslados, 2));
+        const diffRetenciones = parseFloat(roundDec(parseFloat(documento.total_impuestos_retenidos) - totalRetenciones, 2));
 
         const lastConcept = conceptosArr[conceptosArr.length - 1];
 
-        // 1. Ajustar subtotal en el último concepto
-        const lastImporte = parseFloat(lastConcept['@Importe']) + diffSubtotal;
+        // 1. Ajustar subtotal en el último concepto (y ValorUnitario si aplica para cumplir Cantidad * ValorUnitario = Importe)
+        const lastImporte = parseFloat(roundDec(parseFloat(lastConcept['@Importe']) + diffSubtotal, 2));
         lastConcept['@Importe'] = roundDec(lastImporte, 2);
-        
+        const lastQty = parseFloat(lastConcept['@Cantidad']) || 1;
+        if (Math.abs(diffSubtotal) >= 0.005 && lastQty > 0) {
+            lastConcept['@ValorUnitario'] = roundDec(lastImporte / lastQty, 6);
+        }
+
         const lastDesc = parseFloat(lastConcept['@Descuento'] || 0);
         const lastBase = parseFloat(roundDec(lastImporte - lastDesc, 2));
 
-        subtotalXml = parseFloat(documento.subtotal);
+        subtotalXml = parseFloat(roundDec(parseFloat(documento.subtotal), 2));
 
         // 2. Ajustar los impuestos a nivel concepto
         if (lastConcept['cfdi:Impuestos']) {
@@ -209,9 +242,9 @@ export const generarXML = async (documento, emisor, receptor, detalles) => {
                 const trasList = lastConcept['cfdi:Impuestos']['cfdi:Traslados']['cfdi:Traslado'];
                 const ivaTras = trasList.find(t => t['@Impuesto'] === '002') || trasList[0];
                 if (ivaTras) {
-                    ivaTras['@Base'] = roundDec(lastBase, 6);
+                    ivaTras['@Base'] = roundDec(lastBase, 2);
                     if (ivaTras['@Importe'] !== undefined) {
-                        const newImpAmt = parseFloat(ivaTras['@Importe']) + diffTraslados;
+                        const newImpAmt = parseFloat(roundDec(parseFloat(ivaTras['@Importe']) + diffTraslados, 2));
                         ivaTras['@Importe'] = roundDec(newImpAmt, 2);
                     }
                 }
@@ -221,16 +254,16 @@ export const generarXML = async (documento, emisor, receptor, detalles) => {
                 const retList = lastConcept['cfdi:Impuestos']['cfdi:Retenciones']['cfdi:Retencion'];
                 const mainRet = retList.find(r => r['@Impuesto'] === '001') || retList.find(r => r['@Impuesto'] === '002') || retList[0];
                 if (mainRet) {
-                    mainRet['@Base'] = roundDec(lastBase, 6);
-                    const newRetAmt = parseFloat(mainRet['@Importe']) + diffRetenciones;
+                    mainRet['@Base'] = roundDec(lastBase, 2);
+                    const newRetAmt = parseFloat(roundDec(parseFloat(mainRet['@Importe']) + diffRetenciones, 2));
                     mainRet['@Importe'] = roundDec(newRetAmt, 2);
                 }
             }
         }
 
         // 3. Ajustar acumuladores globales
-        totalTraslados = parseFloat(documento.total_impuestos_trasladados);
-        totalRetenciones = parseFloat(documento.total_impuestos_retenidos);
+        totalTraslados = parseFloat(roundDec(parseFloat(documento.total_impuestos_trasladados), 2));
+        totalRetenciones = parseFloat(roundDec(parseFloat(documento.total_impuestos_retenidos), 2));
 
         if (totalRetISR > 0 && totalRetIVA > 0) {
             totalRetISR += diffRetenciones;
@@ -244,7 +277,10 @@ export const generarXML = async (documento, emisor, receptor, detalles) => {
         if (keys.length > 0) {
             const mainKey = keys.find(k => k.startsWith('002_')) || keys[0];
             globalTrasladosMap[mainKey].importe = parseFloat(roundDec(globalTrasladosMap[mainKey].importe + diffTraslados, 2));
-            globalTrasladosMap[mainKey].base = lastBase;
+            globalTrasladosMap[mainKey].base = parseFloat(roundDec(
+                conceptosArr.reduce((acc, c) => acc + (parseFloat(c['@Importe'] || 0) - parseFloat(c['@Descuento'] || 0)), 0),
+                2
+            ));
         }
     }
 
@@ -261,7 +297,7 @@ export const generarXML = async (documento, emisor, receptor, detalles) => {
                 il.traslados.forEach(t => {
                     const amt = parseFloat(roundDec(t.importe || 0, 2));
                     if (!isNaN(amt)) {
-                        totalTrasladosLocales += amt;
+                        totalTrasladosLocales = parseFloat(roundDec(totalTrasladosLocales + amt, 2));
                         implocalTraslados.push({
                             '@ImpLocTrasladado': t.impuesto,
                             '@TasadeTraslado': roundDec(t.tasa || 0, 2), // SAT local taxes XSD requires 2 decimals
@@ -274,7 +310,7 @@ export const generarXML = async (documento, emisor, receptor, detalles) => {
                 il.retenciones.forEach(r => {
                     const amt = parseFloat(roundDec(r.importe || 0, 2));
                     if (!isNaN(amt)) {
-                        totalRetencionesLocales += amt;
+                        totalRetencionesLocales = parseFloat(roundDec(totalRetencionesLocales + amt, 2));
                         implocalRetenciones.push({
                             '@ImpLocRetenido': r.impuesto,
                             '@TasadeRetencion': roundDec(r.tasa || 0, 2), // SAT local taxes XSD requires 2 decimals
@@ -288,7 +324,120 @@ export const generarXML = async (documento, emisor, receptor, detalles) => {
         }
     }
 
-    const totalComprobante = parseFloat(roundDec(subtotalXml - descuentoXml + totalTraslados - totalRetenciones + totalTrasladosLocales - totalRetencionesLocales, 2));
+    // Reconciliar diferencia de centavos cuando el usuario fijó un Total manual en Modo Libre (ajuste_manual)
+    // Regla SAT CFDI40119: Total === SubTotal - Descuento + Traslados - Retenciones + TrasladosLocales - RetencionesLocales
+    let totalCalculado = parseFloat(roundDec(subtotalXml - descuentoXml + totalTraslados - totalRetenciones + totalTrasladosLocales - totalRetencionesLocales, 2));
+
+    if (documento.ajuste_manual && documento.total !== undefined && documento.total !== null && conceptosArr.length > 0) {
+        const targetTotal = parseFloat(roundDec(parseFloat(documento.total) || 0, 2));
+        const diffTotal = parseFloat(roundDec(targetTotal - totalCalculado, 2));
+
+        if (Math.abs(diffTotal) >= 0.005) {
+            let reconciliado = false;
+            const lastConcept = conceptosArr[conceptosArr.length - 1];
+
+            // Estrategia 1: Absorber ±$0.01..$0.05 en el IVA Traslado si cae dentro del rango de tolerancia SAT (CFDI40168)
+            const keys = Object.keys(globalTrasladosMap);
+            const mainKey = keys.find(k => k.startsWith('002_')) || keys[0];
+            if (mainKey && lastConcept['cfdi:Impuestos']?.['cfdi:Traslados']?.['cfdi:Traslado']) {
+                const trasList = lastConcept['cfdi:Impuestos']['cfdi:Traslados']['cfdi:Traslado'];
+                const ivaTras = trasList.find(t => t['@Impuesto'] === '002') || trasList[0];
+                if (ivaTras && ivaTras['@TipoFactor'] === 'Tasa' && ivaTras['@Importe'] !== undefined) {
+                    const baseConcepto = parseFloat(ivaTras['@Base'] || 0);
+                    const tasaConcepto = parseFloat(ivaTras['@TasaOCuota'] || 0);
+                    const nuevoImpConcepto = parseFloat(roundDec(parseFloat(ivaTras['@Importe']) + diffTotal, 2));
+                    const nuevoImpGlobal = parseFloat(roundDec(globalTrasladosMap[mainKey].importe + diffTotal, 2));
+
+                    if (
+                        nuevoImpConcepto >= 0 &&
+                        isTaxWithinSatTolerance(baseConcepto, tasaConcepto, nuevoImpConcepto) &&
+                        isTaxWithinSatTolerance(globalTrasladosMap[mainKey].base, globalTrasladosMap[mainKey].tasaOCuota, nuevoImpGlobal)
+                    ) {
+                        ivaTras['@Importe'] = roundDec(nuevoImpConcepto, 2);
+                        globalTrasladosMap[mainKey].importe = nuevoImpGlobal;
+                        totalTraslados = parseFloat(roundDec(totalTraslados + diffTotal, 2));
+                        reconciliado = true;
+                        console.log(`[CFDI Service] Ajuste manual reconciliado en IVA (${diffTotal > 0 ? '+' : ''}${diffTotal.toFixed(2)}) para cumplir Total exacto = ${targetTotal.toFixed(2)}`);
+                    }
+                }
+            }
+
+            // Estrategia 2: Si el IVA salía de tolerancia SAT y hay Descuento, ajustar Descuento (-diffTotal) si la nueva base mantiene el IVA en tolerancia SAT
+            if (!reconciliado && descuentoXml > 0 && Math.abs(diffTotal) <= 0.10) {
+                const curDesc = parseFloat(lastConcept['@Descuento'] || 0);
+                const newDesc = parseFloat(roundDec(curDesc - diffTotal, 2));
+                const curImp = parseFloat(lastConcept['@Importe'] || 0);
+                if (newDesc >= 0 && newDesc <= curImp) {
+                    const newBase = parseFloat(roundDec(curImp - newDesc, 2));
+                    const trasList = lastConcept['cfdi:Impuestos']?.['cfdi:Traslados']?.['cfdi:Traslado'];
+                    const ivaTras = trasList ? (trasList.find(t => t['@Impuesto'] === '002') || trasList[0]) : null;
+                    const ivaOk = !ivaTras || ivaTras['@TipoFactor'] !== 'Tasa' || isTaxWithinSatTolerance(newBase, ivaTras['@TasaOCuota'], ivaTras['@Importe']);
+                    if (ivaOk) {
+                        lastConcept['@Descuento'] = newDesc > 0 ? roundDec(newDesc, 2) : undefined;
+                        if (ivaTras) ivaTras['@Base'] = roundDec(newBase, 2);
+                        descuentoXml = parseFloat(roundDec(descuentoXml - diffTotal, 2));
+                        if (mainKey) {
+                            globalTrasladosMap[mainKey].base = parseFloat(roundDec(globalTrasladosMap[mainKey].base + diffTotal, 2));
+                        }
+                        reconciliado = true;
+                        console.log(`[CFDI Service] Ajuste manual reconciliado en Descuento (${-diffTotal > 0 ? '+' : ''}${(-diffTotal).toFixed(2)}) para cumplir Total exacto = ${targetTotal.toFixed(2)}`);
+                    }
+                }
+            }
+
+            // Estrategia 3: Ajustar SubTotal / Importe del último concepto (+diffTotal) si la nueva base mantiene el IVA dentro de tolerancia SAT
+            if (!reconciliado && Math.abs(diffTotal) <= 0.10) {
+                const curImp = parseFloat(lastConcept['@Importe'] || 0);
+                const newImp = parseFloat(roundDec(curImp + diffTotal, 2));
+                const curDesc = parseFloat(lastConcept['@Descuento'] || 0);
+                if (newImp >= curDesc) {
+                    const newBase = parseFloat(roundDec(newImp - curDesc, 2));
+                    const trasList = lastConcept['cfdi:Impuestos']?.['cfdi:Traslados']?.['cfdi:Traslado'];
+                    const ivaTras = trasList ? (trasList.find(t => t['@Impuesto'] === '002') || trasList[0]) : null;
+                    const ivaOk = !ivaTras || ivaTras['@TipoFactor'] !== 'Tasa' || isTaxWithinSatTolerance(newBase, ivaTras['@TasaOCuota'], ivaTras['@Importe']);
+                    if (ivaOk) {
+                        const qty = parseFloat(lastConcept['@Cantidad']) || 1;
+                        lastConcept['@Importe'] = roundDec(newImp, 2);
+                        lastConcept['@ValorUnitario'] = roundDec(newImp / qty, 6);
+                        if (ivaTras) ivaTras['@Base'] = roundDec(newBase, 2);
+                        subtotalXml = parseFloat(roundDec(subtotalXml + diffTotal, 2));
+                        if (mainKey) {
+                            globalTrasladosMap[mainKey].base = parseFloat(roundDec(globalTrasladosMap[mainKey].base + diffTotal, 2));
+                        }
+                        reconciliado = true;
+                        console.log(`[CFDI Service] Ajuste manual reconciliado en SubTotal (${diffTotal > 0 ? '+' : ''}${diffTotal.toFixed(2)}) para cumplir Total exacto = ${targetTotal.toFixed(2)}`);
+                    }
+                }
+            }
+
+            // Estrategia 4: Si existen retenciones locales (ej. obra pública), absorber ±centavo en la retención local de mayor importe
+            if (!reconciliado && implocalRetenciones.length > 0 && Math.abs(diffTotal) <= 0.10) {
+                let maxIdx = 0;
+                for (let i = 1; i < implocalRetenciones.length; i++) {
+                    if (parseFloat(implocalRetenciones[i]['@Importe']) > parseFloat(implocalRetenciones[maxIdx]['@Importe'])) {
+                        maxIdx = i;
+                    }
+                }
+                const newRetLoc = parseFloat(roundDec(parseFloat(implocalRetenciones[maxIdx]['@Importe']) - diffTotal, 2));
+                if (newRetLoc >= 0) {
+                    implocalRetenciones[maxIdx]['@Importe'] = roundDec(newRetLoc, 2);
+                    totalRetencionesLocales = parseFloat(roundDec(totalRetencionesLocales - diffTotal, 2));
+                    reconciliado = true;
+                    console.log(`[CFDI Service] Ajuste manual reconciliado en Retención Local (${implocalRetenciones[maxIdx]['@ImpLocRetenido']}) para cumplir Total exacto = ${targetTotal.toFixed(2)}`);
+                }
+            }
+
+            if (!reconciliado) {
+                throw new Error(
+                    `Descuadre de totales en Modo Libre (CFDI 4.0): El Total capturado ($${targetTotal.toFixed(2)}) difiere en $${diffTotal.toFixed(2)} respecto a la suma fiscal (SubTotal $${subtotalXml.toFixed(2)} - Descuento $${descuentoXml.toFixed(2)} + Traslados $${totalTraslados.toFixed(2)} - Retenciones $${totalRetenciones.toFixed(2)} + Tras. Locales $${totalTrasladosLocales.toFixed(2)} - Ret. Locales $${totalRetencionesLocales.toFixed(2)} = $${totalCalculado.toFixed(2)}). Ajusta Subtotal, Descuento, IVA o alguna Retención para que cuadren exactamente.`
+                );
+            }
+
+            totalCalculado = parseFloat(roundDec(subtotalXml - descuentoXml + totalTraslados - totalRetenciones + totalTrasladosLocales - totalRetencionesLocales, 2));
+        }
+    }
+
+    const totalComprobante = totalCalculado;
 
     let cfdiRelacionadosNode = undefined;
     if (documento.tipo_relacion && documento.uuids_relacionados) {
@@ -561,6 +710,13 @@ export const timbrarPAC = async (xmlFirmado, emisor) => {
         const rfcProvCertif = (finalXml.match(/RfcProvCertif="([^"]+)"/) || [])[1] || 'SPR190613I52';
         const cadenaOriginalTFD = `||1.1|${finalUuid}|${fechaTimbrado}|${rfcProvCertif}|${selloCFDI}|${noCertificadoSAT}||`;
 
+        // Extraer montos finales certificados exactamente como quedaron sellados en el XML
+        const xmlSubTotalMatch = finalXml.match(/<cfdi:Comprobante[^>]*\bSubTotal="([^"]+)"/i);
+        const xmlDescuentoMatch = finalXml.match(/<cfdi:Comprobante[^>]*\bDescuento="([^"]+)"/i);
+        const xmlTotalMatch = finalXml.match(/<cfdi:Comprobante[^>]*\bTotal="([^"]+)"/i);
+        const xmlTrasMatch = finalXml.match(/<cfdi:Impuestos[^>]*\bTotalImpuestosTrasladados="([^"]+)"/i);
+        const xmlRetMatch = finalXml.match(/<cfdi:Impuestos[^>]*\bTotalImpuestosRetenidos="([^"]+)"/i);
+
         return { 
             success: true, 
             uuid: finalUuid, 
@@ -570,7 +726,12 @@ export const timbrarPAC = async (xmlFirmado, emisor) => {
             selloCFDI,
             selloSAT,
             fechaTimbrado,
-            cadenaOriginalTFD
+            cadenaOriginalTFD,
+            xmlSubTotal: xmlSubTotalMatch ? parseFloat(xmlSubTotalMatch[1]) : undefined,
+            xmlDescuento: xmlDescuentoMatch ? parseFloat(xmlDescuentoMatch[1]) : undefined,
+            xmlTotal: xmlTotalMatch ? parseFloat(xmlTotalMatch[1]) : undefined,
+            xmlTotalTrasladados: xmlTrasMatch ? parseFloat(xmlTrasMatch[1]) : undefined,
+            xmlTotalRetenidos: xmlRetMatch ? parseFloat(xmlRetMatch[1]) : undefined
         };
     } catch (error) {
         console.error('[CFDI Service] Error crítico en timbrarPAC:', error.message);

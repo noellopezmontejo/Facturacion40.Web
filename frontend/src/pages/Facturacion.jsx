@@ -74,6 +74,7 @@ export const NuevaFactura = () => {
     const [ajusteManual, setAjusteManual] = useState(false);
     const [valoresManuales, setValoresManuales] = useState({
         subtotal: '0.00',
+        descuento: '0.00',
         total_impuestos_trasladados: '0.00',
         total_impuestos_retenidos: '0.00',
         total: '0.00'
@@ -451,12 +452,32 @@ export const NuevaFactura = () => {
         if (!ajusteManual) {
             setValoresManuales({
                 subtotal: totales.subtotal.toFixed(2),
+                descuento: totales.descuento.toFixed(2),
                 total_impuestos_trasladados: totales.totalImpuestosTraslados.toFixed(2),
                 total_impuestos_retenidos: totales.totalImpuestosRetenidos.toFixed(2),
                 total: totales.total.toFixed(2)
             });
         }
     }, [totales, ajusteManual]);
+
+    // Verificar cuadre aritmético CFDI 4.0 (regla SAT CFDI40119) cuando el usuario usa Ajuste Manual
+    const cuadreManual = useMemo(() => {
+        const sub = parseFloat(valoresManuales.subtotal) || 0;
+        const desc = parseFloat(valoresManuales.descuento) || 0;
+        const tras = parseFloat(valoresManuales.total_impuestos_trasladados) || 0;
+        const ret = parseFloat(valoresManuales.total_impuestos_retenidos) || 0;
+        const totEsperado = Math.round((sub - desc + tras - ret + totales.totalTrasladosLocales - totales.totalRetencionesLocales) * 100) / 100;
+        const totCapturado = Math.round((parseFloat(valoresManuales.total) || 0) * 100) / 100;
+        const diferencia = Math.round((totCapturado - totEsperado) * 100) / 100;
+        return { totEsperado, totCapturado, diferencia };
+    }, [valoresManuales, totales.totalTrasladosLocales, totales.totalRetencionesLocales]);
+
+    const handleCuadrarTotalEnIva = () => {
+        const nuevoIva = Math.round(((parseFloat(valoresManuales.total_impuestos_trasladados) || 0) + cuadreManual.diferencia) * 100) / 100;
+        if (nuevoIva >= 0) {
+            setValoresManuales(prev => ({ ...prev, total_impuestos_trasladados: nuevoIva.toFixed(2) }));
+        }
+    };
 
     const isGlobalType = useMemo(() => {
         const docType = tiposDocOpt.find(t => t.clave === parseInt(facturaData.tipo_documento_id));
@@ -675,6 +696,7 @@ export const NuevaFactura = () => {
                 receptorId: selectedReceptorId,
                 ...facturaData,
                 subtotal: ajusteManual ? valoresManuales.subtotal : totales.subtotal,
+                descuento: ajusteManual ? valoresManuales.descuento : totales.descuento,
                 total: ajusteManual ? valoresManuales.total : totales.total,
                 total_impuestos_trasladados: ajusteManual ? valoresManuales.total_impuestos_trasladados : totales.totalImpuestosTraslados,
                 total_impuestos_retenidos: ajusteManual ? valoresManuales.total_impuestos_retenidos : totales.totalImpuestosRetenidos,
@@ -743,6 +765,7 @@ export const NuevaFactura = () => {
                 receptorId: selectedReceptorId,
                 ...facturaData,
                 subtotal: ajusteManual ? valoresManuales.subtotal : totales.subtotal,
+                descuento: ajusteManual ? valoresManuales.descuento : totales.descuento,
                 total: ajusteManual ? valoresManuales.total : totales.total,
                 total_impuestos_trasladados: ajusteManual ? valoresManuales.total_impuestos_trasladados : totales.totalImpuestosTraslados,
                 total_impuestos_retenidos: ajusteManual ? valoresManuales.total_impuestos_retenidos : totales.totalImpuestosRetenidos,
@@ -1709,10 +1732,24 @@ export const NuevaFactura = () => {
                                 )}
                             </div>
 
-                            {totales.descuento > 0 && (
-                                <div className="flex justify-between text-sm text-green-600">
+                            {(totales.descuento > 0 || (ajusteManual && parseFloat(valoresManuales.descuento) > 0)) && (
+                                <div className="flex justify-between items-center text-sm text-green-600">
                                     <span>Descuento</span>
-                                    <span>- ${totales.descuento.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                    {ajusteManual ? (
+                                        <div className="flex items-center gap-1">
+                                            <span className="text-green-500">- $</span>
+                                            <input
+                                                type="number"
+                                                step="0.01"
+                                                value={valoresManuales.descuento}
+                                                onChange={(e) => setValoresManuales({ ...valoresManuales, descuento: e.target.value })}
+                                                onBlur={() => setValoresManuales(prev => ({ ...prev, descuento: (parseFloat(valoresManuales.descuento) || 0).toFixed(2) }))}
+                                                className="w-32 px-2 py-1 border border-green-200 rounded text-right text-xs font-semibold focus:ring-1 focus:ring-green-400 outline-none bg-white shadow-sm text-green-700"
+                                            />
+                                        </div>
+                                    ) : (
+                                        <span>- ${totales.descuento.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                    )}
                                 </div>
                             )}
 
@@ -1832,6 +1869,25 @@ export const NuevaFactura = () => {
                                         )}
                                         <span className="text-sm font-bold text-slate-400">{facturaData.moneda}</span>
                                     </div>
+                                    {ajusteManual && Math.abs(cuadreManual.diferencia) >= 0.005 && (
+                                        <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1.5">
+                                            <p className="leading-snug">
+                                                <strong>Cuadre SAT (CFDI 4.0):</strong> La suma actual da <strong>${cuadreManual.totEsperado.toFixed(2)}</strong> (diferencia de <strong>{cuadreManual.diferencia > 0 ? '+' : ''}{cuadreManual.diferencia.toFixed(2)}</strong> respecto a tu Total manual).
+                                                {Math.abs(cuadreManual.diferencia) <= 0.05
+                                                    ? ' Al timbrar se ajustará automáticamente en el IVA/centavos permitidos por el SAT para respetar exactamente tu Total.'
+                                                    : ' Ajusta Subtotal, Descuento, IVA o Retenciones para que coincidan con el Total.'}
+                                            </p>
+                                            {Math.abs(cuadreManual.diferencia) <= 0.10 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleCuadrarTotalEnIva}
+                                                    className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition"
+                                                >
+                                                    Aplicar ajuste de {cuadreManual.diferencia > 0 ? '+' : ''}${cuadreManual.diferencia.toFixed(2)} al IVA ahora
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         </div>

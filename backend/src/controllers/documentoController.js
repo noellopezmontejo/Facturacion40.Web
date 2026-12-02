@@ -47,6 +47,7 @@ export const emitirFactura = async (req, res) => {
         metodo_pago,
         moneda,
         subtotal,
+        descuento,
         total,
         total_impuestos_trasladados,
         total_impuestos_retenidos,
@@ -208,6 +209,7 @@ export const emitirFactura = async (req, res) => {
         }
 
         const finalSubtotal = round2(ajuste_manual ? subtotal : computedSubtotal);
+        const finalDescuento = round2(ajuste_manual && descuento !== undefined && descuento !== null ? descuento : computedDescuento);
         const finalTraslados = round2(ajuste_manual ? total_impuestos_trasladados : totalIVA);
         const finalRetenciones = round2(ajuste_manual ? total_impuestos_retenidos : totalRet);
         const finalTotal = round2(ajuste_manual ? total : (computedSubtotal - computedDescuento + totalIVA - totalRet + totalTrasladosLocales - totalRetencionesLocales));
@@ -223,6 +225,7 @@ export const emitirFactura = async (req, res) => {
             metodo_pago,
             moneda: moneda || 'MXN',
             subtotal: finalSubtotal,
+            descuento: finalDescuento,
             total_impuestos_trasladados: finalTraslados,
             total_impuestos_retenidos: finalRetenciones,
             total: finalTotal,
@@ -267,10 +270,18 @@ export const emitirFactura = async (req, res) => {
         const xmlFirmado = await firmarXML(xmlTimbrado, emisor.id);
         const timbrado = await timbrarPAC(xmlFirmado, emisor);
 
+        const syncedTotal = timbrado.xmlTotal !== undefined ? timbrado.xmlTotal : nuevoDocumento.total;
         await nuevoDocumento.update({
             uuid: timbrado.uuid,
             estado_sat: 'Timbrado',
             xml_url: timbrado.xmlTimbradoUrl,
+            // Sincronizar montos exactamente como fueron certificados en el XML
+            ...(timbrado.xmlSubTotal !== undefined ? { subtotal: timbrado.xmlSubTotal } : {}),
+            ...(timbrado.xmlDescuento !== undefined ? { descuento: timbrado.xmlDescuento } : {}),
+            ...(timbrado.xmlTotalTrasladados !== undefined ? { total_impuestos_trasladados: timbrado.xmlTotalTrasladados } : {}),
+            ...(timbrado.xmlTotalRetenidos !== undefined ? { total_impuestos_retenidos: timbrado.xmlTotalRetenidos } : {}),
+            total: syncedTotal,
+            saldo_insoluto: nuevoDocumento.metodo_pago === 'PPD' ? syncedTotal : 0,
             // Nuevos campos técnicos
             no_certificado_emisor: timbrado.noCertificadoEmisor,
             no_certificado_sat: timbrado.noCertificadoSAT,
@@ -401,11 +412,18 @@ export const timbrarDocumento = async (req, res) => {
         const xmlFirmado = await firmarXML(xmlString, emisor.id);
         const timbrado = await timbrarPAC(xmlFirmado, emisor);
 
-        // Actualizar Documento con metadatos de timbrado
+        // Actualizar Documento con metadatos de timbrado y montos certificados del XML
+        const syncedTotalDif = timbrado.xmlTotal !== undefined ? timbrado.xmlTotal : documento.total;
         await documento.update({
             uuid: timbrado.uuid,
             estado_sat: 'Timbrado',
             xml_url: timbrado.xmlTimbradoUrl,
+            ...(timbrado.xmlSubTotal !== undefined ? { subtotal: timbrado.xmlSubTotal } : {}),
+            ...(timbrado.xmlDescuento !== undefined ? { descuento: timbrado.xmlDescuento } : {}),
+            ...(timbrado.xmlTotalTrasladados !== undefined ? { total_impuestos_trasladados: timbrado.xmlTotalTrasladados } : {}),
+            ...(timbrado.xmlTotalRetenidos !== undefined ? { total_impuestos_retenidos: timbrado.xmlTotalRetenidos } : {}),
+            total: syncedTotalDif,
+            saldo_insoluto: documento.metodo_pago === 'PPD' ? syncedTotalDif : 0,
             no_certificado_emisor: timbrado.noCertificadoEmisor,
             no_certificado_sat: timbrado.noCertificadoSAT,
             fecha_timbrado: timbrado.fechaTimbrado,
@@ -662,6 +680,7 @@ export const previewDocumento = async (req, res) => {
 
         const computedTotal = computedSubtotal - computedDescuento + totalIVA - totalRet + totalTrasladosLocales - totalRetencionesLocales;
         const finalSubtotal = facturaData.ajuste_manual ? parseFloat(facturaData.subtotal) : computedSubtotal;
+        const finalDescuento = (facturaData.ajuste_manual && facturaData.descuento !== undefined && facturaData.descuento !== null) ? parseFloat(facturaData.descuento) : computedDescuento;
         const finalTraslados = facturaData.ajuste_manual ? parseFloat(facturaData.total_impuestos_trasladados) : totalIVA;
         const finalRetenciones = facturaData.ajuste_manual ? parseFloat(facturaData.total_impuestos_retenidos) : totalRet;
         const finalTotal = facturaData.ajuste_manual ? parseFloat(facturaData.total) : computedTotal;
@@ -670,6 +689,7 @@ export const previewDocumento = async (req, res) => {
             id: 'preview_' + Date.now(),
             ...facturaData,
             subtotal: finalSubtotal,
+            descuento: finalDescuento,
             total_impuestos_trasladados: finalTraslados,
             total_impuestos_retenidos: finalRetenciones,
             total: finalTotal,

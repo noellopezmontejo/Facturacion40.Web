@@ -1068,6 +1068,11 @@ export const generarPDF = async (documento, emisor, receptor, detalles, override
         const ivaLabelUpper = ivaRateDisplay ? `IVA TRASLADADO (${ivaRateDisplay}):` : 'IVA TRASLADADO:';
         const ivaLabelShort = ivaRateDisplay ? `IVA (${ivaRateDisplay}):` : 'IVA:';
 
+        // Sincronizar montos de cabecera con el XML oficial timbrado (si existe) para garantizar 100% coincidencia XML <-> PDF
+        const effectiveSubtotal = xmlDocData?.SubTotal !== undefined ? parseFloat(xmlDocData.SubTotal) : parseFloat(docRaw.subtotal || computedSubtotal);
+        const effectiveDescuento = xmlDocData?.Descuento !== undefined ? parseFloat(xmlDocData.Descuento) : parseFloat(docRaw.descuento || 0);
+        const effectiveTotal = xmlDocData?.Total !== undefined ? parseFloat(xmlDocData.Total) : parseFloat(docRaw.total || 0);
+
         const data = {
             emisor: {
                 ...emisorRaw,
@@ -1114,19 +1119,19 @@ export const generarPDF = async (documento, emisor, receptor, detalles, override
                 condiciones_pago: docRaw.condiciones_pago || 'Contado Inmediato',
                 lugar_expedicion: docRaw.lugar_expedicion || emisorRaw.codigo_postal || '29960',
                 rfc_pac: docRaw.rfc_pac || 'LSO1306189R5',
-                subtotal_form: parseFloat(docRaw.subtotal || computedSubtotal).toFixed(2),
-                descuento_form: parseFloat(docRaw.descuento || 0).toFixed(2),
+                subtotal_form: effectiveSubtotal.toFixed(2),
+                descuento_form: effectiveDescuento.toFixed(2),
                 iva_total: totalTraslados.toFixed(2),
                 iva_total_form: totalTraslados.toFixed(2),
                 iva_label: ivaLabel,
                 iva_label_upper: ivaLabelUpper,
                 iva_label_short: ivaLabelShort,
                 iva_tasa_display: ivaRateDisplay,
-                total_form: parseFloat(docRaw.total || 0).toFixed(2),
+                total_form: effectiveTotal.toFixed(2),
                 total_retenciones: totalRetenciones.toFixed(2),
                 total_traslados_locales: totalTrasladosLocales.toFixed(2),
                 total_retenciones_locales: totalRetencionesLocales.toFixed(2),
-                total_en_letra: numeroALetras(parseFloat(docRaw.total || 0)),
+                total_en_letra: numeroALetras(effectiveTotal),
                 fecha: docRaw.fecha ? new Date(docRaw.fecha).toLocaleString('es-MX') : new Date().toLocaleString('es-MX'),
                 fecha_timbrado: docRaw.fecha_timbrado ? new Date(docRaw.fecha_timbrado).toLocaleString('es-MX') : (docRaw.uuid ? new Date().toLocaleString('es-MX') : ''),
                 no_certificado_emisor: docRaw.no_certificado_emisor || (xmlDocData ? xmlDocData.NoCertificado : null) || emisorRaw.no_certificado || '00001000000504465028',
