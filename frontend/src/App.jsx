@@ -29,6 +29,7 @@ import { Recurrentes } from './pages/Recurrentes';
 import { RestablecerPassword } from './pages/RestablecerPassword';
 import { MiSuscripcion } from './pages/MiSuscripcion';
 import { CentroAyuda } from './pages/CentroAyuda';
+import { PlantillasFactura } from './pages/PlantillasFactura';
 
 
 function App() {
@@ -78,6 +79,13 @@ function App() {
                     <ProtectedRoute>
                         <DashboardLayout>
                             <NuevaFactura />
+                        </DashboardLayout>
+                    </ProtectedRoute>
+                } />
+                <Route path="/facturas/plantillas" element={
+                    <ProtectedRoute>
+                        <DashboardLayout>
+                            <PlantillasFactura />
                         </DashboardLayout>
                     </ProtectedRoute>
                 } />

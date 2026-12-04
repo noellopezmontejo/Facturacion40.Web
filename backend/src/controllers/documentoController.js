@@ -37,6 +37,131 @@ const checkResicoApplies = async (emisor, receptor, invoiceDate = new Date()) =>
     return true;
 };
 
+const normalizeTasaIva = (rawTasa, fallback = 0.16) => {
+    if (rawTasa === undefined || rawTasa === null || rawTasa === '') return fallback;
+    const n = parseFloat(rawTasa);
+    if (!Number.isFinite(n) || n < 0) return fallback;
+    const dec = n > 1 ? n / 100 : n;
+    return Math.round(dec * 1000000) / 1000000;
+};
+
+const findOrCreateIvaImpuesto = async (tipoFactor, tasaCuota, empresaId = null) => {
+    const normalizedFactor = tipoFactor === 'Exento' ? 'Exento' : 'Tasa';
+    const normalizedTasa = normalizedFactor === 'Exento' ? 0 : normalizeTasaIva(tasaCuota, 0.16);
+
+    const allTraslados = await Impuesto.findAll({
+        where: { tipo: 'traslado', impuesto_sat: '002' }
+    });
+
+    const match = allTraslados.find(imp =>
+        imp.tipo_factor === normalizedFactor &&
+        Math.abs((parseFloat(imp.tasa_cuota) || 0) - normalizedTasa) < 0.0001
+    );
+    if (match) return match;
+
+    const desc = normalizedFactor === 'Exento'
+        ? 'IVA Exento'
+        : `IVA ${Math.round(normalizedTasa * 10000) / 100}%`;
+
+    return await Impuesto.create({
+        descripcion: desc,
+        tipo: 'traslado',
+        impuesto_sat: '002',
+        tipo_factor: normalizedFactor,
+        tasa_cuota: normalizedTasa.toFixed(6),
+        empresa_id: empresaId || null
+    });
+};
+
+const resolveOrCreateConceptoForDetalle = async (emisor, det, existingMap) => {
+    const existing = det.concepto_id ? existingMap.get(Number(det.concepto_id)) : null;
+
+    // Si proviene del flujo tradicional con concepto_id válido y no trae sobrescritura de plantilla, usar el concepto directamente
+    const hasTemplateFields = Boolean(det.es_plantilla || !existing);
+    if (existing && !hasTemplateFields) {
+        return existing;
+    }
+
+    const claveProdServ = String(det.clave_prod_serv || det.clave_sat || existing?.clave_prod_serv || '01010101')
+        .replace(/\D/g, '')
+        .slice(0, 8)
+        .padStart(8, '0');
+    const claveUnidad = String(det.clave_unidad || existing?.clave_unidad || 'H87').toUpperCase().slice(0, 5);
+    const unidad = String(det.unidad || existing?.unidad || 'Pieza').slice(0, 50);
+    const noIdentificacion = String(det.no_identificacion ?? existing?.no_identificacion ?? '').trim().slice(0, 100) || null;
+    const descripcion = String(det.descripcion || existing?.descripcion || 'Producto / Servicio').trim().slice(0, 1000);
+    const desiredFactor = det.tipo_factor_iva === 'Exento' ? 'Exento' : 'Tasa';
+    const desiredTasa = desiredFactor === 'Exento' ? 0 : normalizeTasaIva(det.tasa_iva, 0.16);
+
+    const matchesExistingTax = (conceptoObj) => {
+        const tras = (conceptoObj.Impuestos || []).filter(i => i.tipo === 'traslado');
+        if (tras.length === 0) {
+            return desiredFactor === 'Tasa' && Math.abs(desiredTasa - 0.16) < 0.0001;
+        }
+        return tras.length === 1 &&
+            tras[0].impuesto_sat === '002' &&
+            tras[0].tipo_factor === desiredFactor &&
+            Math.abs((parseFloat(tras[0].tasa_cuota) || 0) - desiredTasa) < 0.0001;
+    };
+
+    // Si existing coincide en todos sus campos fiscales, reutilizarlo sin crear duplicados
+    if (
+        existing &&
+        existing.clave_prod_serv === claveProdServ &&
+        existing.clave_unidad === claveUnidad &&
+        (existing.unidad || '') === unidad &&
+        (existing.no_identificacion || null) === noIdentificacion &&
+        existing.descripcion === descripcion &&
+        matchesExistingTax(existing)
+    ) {
+        return existing;
+    }
+
+    // Buscar si ya existe un concepto idéntico en este emisor
+    const candidates = await Concepto.findAll({
+        where: {
+            emisor_id: emisor.id,
+            clave_prod_serv: claveProdServ,
+            clave_unidad: claveUnidad,
+            descripcion
+        },
+        include: [Impuesto]
+    });
+
+    const exactMatch = candidates.find(c =>
+        (c.unidad || '') === unidad &&
+        (c.no_identificacion || null) === noIdentificacion &&
+        matchesExistingTax(c)
+    );
+    if (exactMatch) {
+        existingMap.set(exactMatch.id, exactMatch);
+        return exactMatch;
+    }
+
+    // Crear concepto en el catálogo del emisor y asociar su impuesto IVA correspondiente
+    const nuevoConcepto = await Concepto.create({
+        emisor_id: emisor.id,
+        clave_prod_serv: claveProdServ,
+        clave_unidad: claveUnidad,
+        unidad,
+        no_identificacion: noIdentificacion,
+        descripcion,
+        valor_unitario: parseFloat(det.valor_unitario) || 0,
+        descuento: 0,
+        desglosar_impuestos: false,
+        permitir_editar_descripcion: true
+    });
+
+    if ((det.es_objeto_imp || '02') === '02') {
+        const impObj = await findOrCreateIvaImpuesto(desiredFactor, desiredTasa, emisor.empresa_id);
+        await nuevoConcepto.setImpuestos([impObj]);
+    }
+
+    const reloaded = await Concepto.findByPk(nuevoConcepto.id, { include: [Impuesto] });
+    existingMap.set(reloaded.id, reloaded);
+    return reloaded;
+};
+
 export const emitirFactura = async (req, res) => {
     const {
         emisorId,
@@ -70,6 +195,10 @@ export const emitirFactura = async (req, res) => {
     } = req.body;
 
     try {
+        if (!(await canAccessEmisorId(req, emisorId))) {
+            return res.status(403).json({ message: 'No tienes permisos para emitir documentos en este emisor.' });
+        }
+
         const emisor = await Emisor.findByPk(emisorId);
         const receptor = await Receptor.findByPk(receptorId);
 
@@ -110,11 +239,28 @@ export const emitirFactura = async (req, res) => {
         const invoiceDate = fecha ? new Date(fecha) : new Date();
         const resicoApplies = await checkResicoApplies(emisor, receptor, invoiceDate);
 
-        const conceptIds = (detalles || []).map(d => d.concepto_id);
-        const conceptosDb = await Concepto.findAll({
-            where: { id: conceptIds },
-            include: [Impuesto]
-        });
+        const conceptIds = (detalles || [])
+            .map(d => Number(d.concepto_id))
+            .filter(id => Number.isInteger(id) && id > 0);
+
+        const conceptosDb = conceptIds.length > 0
+            ? await Concepto.findAll({
+                where: { id: conceptIds, emisor_id: emisor.id },
+                include: [Impuesto]
+            })
+            : [];
+        const conceptosDbMap = new Map(conceptosDb.map(c => [c.id, c]));
+
+        // Resolver o crear conceptos ad-hoc (cuando provienen de Plantillas / Excel)
+        const resolvedDetalles = [];
+        for (const det of (detalles || [])) {
+            const conceptoObj = await resolveOrCreateConceptoForDetalle(emisor, det, conceptosDbMap);
+            resolvedDetalles.push({
+                ...det,
+                concepto_id: conceptoObj.id,
+                _conceptoObj: conceptoObj
+            });
+        }
 
         // Helper para redondear a 2 decimales comerciales (estándar CFDI 4.0 moneda MXN/USD)
         const round2 = (num) => Math.round((parseFloat(num) || 0) * 100) / 100;
@@ -125,7 +271,7 @@ export const emitirFactura = async (req, res) => {
         let totalIVA = 0;
         let totalRet = 0;
 
-        const lineasMap = (detalles || []).map(det => {
+        const lineasMap = resolvedDetalles.map(det => {
             const qty = parseFloat(det.cantidad) || 0;
             const price = parseFloat(det.valor_unitario) || 0;
             const descExact = parseFloat(det.descuento) || 0;
@@ -146,7 +292,7 @@ export const emitirFactura = async (req, res) => {
                 itemRetIsrTasa = 0.0125;
             }
 
-            const conceptoObj = conceptosDb.find(c => c.id === det.concepto_id);
+            const conceptoObj = det._conceptoObj;
             let conceptTraslados = conceptoObj?.Impuestos?.filter(imp => imp.tipo === 'traslado') || [];
             if (conceptTraslados.length === 0) {
                 // Default IVA 16%
@@ -566,8 +712,12 @@ export const getDocumentos = async (req, res) => {
 export const previewDocumento = async (req, res) => {
     const { emisorId, receptorId, detalles, impuestosLocales, ...facturaData } = req.body;
     try {
+        if (!(await canAccessEmisorId(req, emisorId))) {
+            return res.status(403).json({ message: 'No tienes permisos para previsualizar en este emisor.' });
+        }
+
         const emisor = await Emisor.findByPk(emisorId);
-        const receptor = await Receptor.findByPk(receptorId);
+        const receptor = receptorId ? await Receptor.findByPk(receptorId) : null;
 
         if (!emisor) return res.status(404).json({ message: 'Emisor no encontrado' });
 
@@ -589,9 +739,12 @@ export const previewDocumento = async (req, res) => {
         const invoiceDate = facturaData.fecha ? new Date(facturaData.fecha) : new Date();
         const resicoApplies = await checkResicoApplies(emisor, receptorFinal, invoiceDate);
 
-        // Formatear detalles para el servicio
-        const lineas = await Promise.all(detalles.map(async (d) => {
-            const concepto = await Concepto.findByPk(d.concepto_id, { include: [Impuesto] });
+        // Formatear detalles para el servicio (soporta tanto conceptos en BD como conceptos de plantilla/ad-hoc)
+        const lineas = await Promise.all((detalles || []).map(async (d) => {
+            const numericConceptId = Number(d.concepto_id);
+            const concepto = (Number.isInteger(numericConceptId) && numericConceptId > 0)
+                ? await Concepto.findByPk(numericConceptId, { include: [Impuesto] })
+                : null;
             
             let itemRetIsr = d.retencion_isr || false;
             let itemRetIsrTasa = d.retencion_isr_tasa || 0.10;
@@ -602,16 +755,41 @@ export const previewDocumento = async (req, res) => {
                 itemRetIsrTasa = 0.0125;
             }
 
+            const hasTemplateOverride = Boolean(d.es_plantilla || !concepto);
+            let conceptoJson = concepto ? concepto.toJSON() : null;
+
+            if (hasTemplateOverride) {
+                const factorIva = d.tipo_factor_iva === 'Exento' ? 'Exento' : 'Tasa';
+                const tasaIva = factorIva === 'Exento' ? 0 : normalizeTasaIva(d.tasa_iva, 0.16);
+                conceptoJson = {
+                    ...(conceptoJson || {}),
+                    clave_prod_serv: d.clave_prod_serv || d.clave_sat || conceptoJson?.clave_prod_serv || '01010101',
+                    clave_unidad: d.clave_unidad || conceptoJson?.clave_unidad || 'H87',
+                    unidad: d.unidad || conceptoJson?.unidad || 'Pieza',
+                    no_identificacion: d.no_identificacion ?? conceptoJson?.no_identificacion ?? '',
+                    descripcion: d.descripcion || conceptoJson?.descripcion || '',
+                    Impuestos: (d.es_objeto_imp || '02') === '02'
+                        ? [{
+                            tipo: 'traslado',
+                            impuesto_sat: '002',
+                            tipo_factor: factorIva,
+                            tasa_cuota: tasaIva,
+                            descripcion: factorIva === 'Exento' ? 'IVA Exento' : `IVA ${Math.round(tasaIva * 10000) / 100}%`
+                        }]
+                        : []
+                };
+            }
+
             return {
                 ...d,
                 retencion_isr: itemRetIsr,
                 retencion_isr_tasa: itemRetIsrTasa,
                 retencion_iva: itemRetIva,
-                descripcion: d.descripcion || (concepto ? concepto.descripcion : ''),
-                unidad: d.unidad || (concepto ? concepto.unidad : ''),
-                clave_unidad: d.clave_unidad || (concepto ? concepto.clave_unidad : ''),
-                clave_sat: d.clave_sat || (concepto ? concepto.clave_prod_serv : ''),
-                Concepto: concepto ? concepto.toJSON() : null
+                descripcion: d.descripcion || (conceptoJson ? conceptoJson.descripcion : ''),
+                unidad: d.unidad || (conceptoJson ? conceptoJson.unidad : ''),
+                clave_unidad: d.clave_unidad || (conceptoJson ? conceptoJson.clave_unidad : ''),
+                clave_sat: d.clave_prod_serv || d.clave_sat || (conceptoJson ? conceptoJson.clave_prod_serv : ''),
+                Concepto: conceptoJson
             };
         }));
 

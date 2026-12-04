@@ -1,12 +1,13 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, Building2, FileText, CreditCard, Settings, LogOut, Package, FilePlus, Palette, Truck, UserSquare2, MapPinned, Tag, Landmark, ClipboardList, Wrench, BarChart3, CalendarClock, Sparkles, HelpCircle } from 'lucide-react';
+import { LayoutDashboard, Users, Building2, FileText, CreditCard, Settings, LogOut, Package, FilePlus, FileSpreadsheet, Palette, Truck, UserSquare2, MapPinned, Tag, Landmark, ClipboardList, Wrench, BarChart3, CalendarClock, Sparkles, HelpCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NetLogo } from '../NetLogo';
 
 const mainNavItems = [
     { name: 'Dashboard', path: '/', icon: LayoutDashboard },
     { name: 'Generar Factura', path: '/facturas/nueva', icon: FilePlus },
+    { name: 'Facturar por Plantilla', path: '/facturas/plantillas', icon: FileSpreadsheet },
     { name: 'Documentos Emitidos', path: '/documentos', icon: FileText },
     { name: 'Facturación Recurrente', path: '/recurrentes', icon: CalendarClock },
     { name: 'Reportes', path: '/reportes', icon: BarChart3 },

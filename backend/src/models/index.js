@@ -40,6 +40,7 @@ import { HistorialFacturacionRecurrente } from './HistorialFacturacionRecurrente
 import { PlanGlobal } from './PlanGlobal.js';
 import { PagoSuscripcion } from './PagoSuscripcion.js';
 import { ConfiguracionPlataforma } from './ConfiguracionPlataforma.js';
+import { PlantillaFactura } from './PlantillaFactura.js';
 
 
 // Junction models
@@ -242,6 +243,14 @@ FacturacionRecurrente.hasMany(HistorialFacturacionRecurrente, { foreignKey: 'fac
 HistorialFacturacionRecurrente.belongsTo(FacturacionRecurrente, { foreignKey: 'facturacion_recurrente_id' });
 HistorialFacturacionRecurrente.belongsTo(Documento, { foreignKey: 'documento_id', as: 'documento' });
 
+// PlantillaFactura associations
+Emisor.hasMany(PlantillaFactura, { foreignKey: 'emisor_id', as: 'plantillasFactura' });
+PlantillaFactura.belongsTo(Emisor, { foreignKey: 'emisor_id' });
+Receptor.hasMany(PlantillaFactura, { foreignKey: 'receptor_id' });
+PlantillaFactura.belongsTo(Receptor, { foreignKey: 'receptor_id' });
+Usuario.hasMany(PlantillaFactura, { foreignKey: 'usuario_id' });
+PlantillaFactura.belongsTo(Usuario, { foreignKey: 'usuario_id' });
+
 export {
     Empresa,
     Usuario,
@@ -285,6 +294,7 @@ export {
     PlanGlobal,
     PagoSuscripcion,
     ConfiguracionPlataforma,
+    PlantillaFactura,
     sequelize
 };
 

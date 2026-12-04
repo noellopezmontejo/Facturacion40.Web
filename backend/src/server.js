@@ -57,6 +57,7 @@ import pacRoutes from './routes/pacRoutes.js';
 import reporteRoutes from './routes/reporteRoutes.js';
 import recurrenteRoutes from './routes/recurrenteRoutes.js';
 import planRoutes from './routes/planRoutes.js';
+import plantillaFacturaRoutes from './routes/plantillaFacturaRoutes.js';
 import { procesarSuscripcionesPendientes } from './services/recurrenteService.js';
 
 
@@ -125,6 +126,7 @@ app.use('/api/pac', pacRoutes);
 app.use('/api/reportes', reporteRoutes);
 app.use('/api/recurrentes', recurrenteRoutes);
 app.use('/api/planes', planRoutes);
+app.use('/api/plantillas-factura', plantillaFacturaRoutes);
 
 
 

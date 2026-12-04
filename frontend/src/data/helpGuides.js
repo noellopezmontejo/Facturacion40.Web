@@ -111,6 +111,50 @@ export const HELP_GUIDES = [
     }
   },
   {
+    id: 'plantillas-factura',
+    category: 'facturacion',
+    routes: ['/facturas/plantillas'],
+    primaryRoute: '/facturas/plantillas',
+    actionLabel: 'Ir a Plantillas',
+    module: 'Facturar por Plantilla',
+    title: 'Generar facturas desde Excel, CSV o plantillas guardadas',
+    duration: '2 min',
+    summary: 'Carga conceptos masivos con ClaveProdServ, ClaveUnidad, cantidad, precio e impuestos desde un archivo Excel/CSV o reutiliza plantillas guardadas.',
+    steps: [
+      {
+        title: '1. Descarga el formato oficial o elige una plantilla guardada',
+        detail: 'Haz clic en "Plantilla Excel (.xlsx)" o "CSV" para descargar el machote con las columnas SAT requeridas, o selecciona una plantilla guardada en el panel izquierdo.'
+      },
+      {
+        title: '2. Llena tus conceptos y sube el archivo',
+        detail: 'Arrastra el archivo al área de carga. El sistema valida automáticamente ClaveProdServ (8 dígitos), ClaveUnidad, precios, IVA y retenciones, marcando cualquier observación por fila.'
+      },
+      {
+        title: '3. Edita en línea y guarda para reutilizar',
+        detail: 'Puedes ajustar cantidades, precios o descripciones directamente en la tabla y hacer clic en "Guardar Plantilla" para reutilizar esos conceptos en futuras facturas.'
+      },
+      {
+        title: '4. Timbra directo o envía a Nueva Factura',
+        detail: 'Selecciona el receptor y haz clic en "Emitir y Timbrar" para facturar de inmediato, o usa "Enviar a Nueva Factura" si necesitas agregar impuestos locales, ajuste manual o CFDI relacionados.'
+      }
+    ],
+    commonErrors: [
+      {
+        code: 'ClaveProdServ incompleta (7 dígitos)',
+        cause: 'Excel suele eliminar los ceros a la izquierda de claves que inician con 0 (como 01010101).',
+        solution: 'El importador completa automáticamente el cero inicial en claves de 7 dígitos; verifica que toda clave SAT tenga exactamente 8 dígitos antes de timbrar.'
+      }
+    ],
+    example: {
+      title: 'Columnas principales del archivo Excel / CSV',
+      items: [
+        { label: 'Claves SAT', value: 'ClaveProdServ (8 dígitos) · ClaveUnidad (E48, H87, ACT, KGM...)' },
+        { label: 'Importes', value: 'Cantidad · ValorUnitario · Descuento' },
+        { label: 'Impuestos', value: 'ObjetoImp (02/01) · TasaIVA (16, 8, 0 o Exento) · RetencionISR · RetencionIVA' }
+      ]
+    }
+  },
+  {
     id: 'documentos',
     category: 'facturacion',
     routes: ['/documentos'],

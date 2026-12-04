@@ -16,9 +16,11 @@ export const NuevaFactura = () => {
     const queryParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
     const cotizacionIdParam = location.state?.cotizacionId || queryParams.get('cotizacionId');
     const ordenServicioIdParam = location.state?.ordenServicioId || queryParams.get('ordenServicioId');
+    const plantillaDataParam = location.state?.plantillaData || null;
 
     const [sourceCotizacion, setSourceCotizacion] = useState(null);
     const [sourceOrdenServicio, setSourceOrdenServicio] = useState(null);
+    const [sourcePlantillaNombre, setSourcePlantillaNombre] = useState(null);
 
     // Catalogs and Data
     const [receptores, setReceptores] = useState([]);
@@ -325,11 +327,67 @@ export const NuevaFactura = () => {
                     console.error('Error cargando orden de servicio en factura:', err);
                     showToast('No se pudo cargar la orden de servicio', 'error');
                 }
+            } else if (plantillaDataParam && Array.isArray(plantillaDataParam.conceptos)) {
+                setSourcePlantillaNombre(plantillaDataParam.nombre || 'Plantilla de conceptos');
+                if (plantillaDataParam.receptor_id) {
+                    setSelectedReceptorId(String(plantillaDataParam.receptor_id));
+                }
+                setFacturaData(prev => ({
+                    ...prev,
+                    tipo_documento_id: plantillaDataParam.tipo_documento_id || prev.tipo_documento_id,
+                    serie: plantillaDataParam.serie || prev.serie,
+                    uso_cfdi: plantillaDataParam.uso_cfdi || prev.uso_cfdi,
+                    forma_pago: plantillaDataParam.forma_pago || prev.forma_pago,
+                    metodo_pago: plantillaDataParam.metodo_pago || prev.metodo_pago,
+                    moneda: plantillaDataParam.moneda || prev.moneda,
+                    tipo_cambio: plantillaDataParam.tipo_cambio || prev.tipo_cambio
+                }));
+                setPreciosIncluyenIva(Boolean(plantillaDataParam.precios_incluyen_iva));
+
+                const loadedPartidas = plantillaDataParam.conceptos.map((c, idx) => {
+                    const esObj = c.es_objeto_imp || '02';
+                    const isExento = c.tipo_factor_iva === 'Exento';
+                    const tasaIva = isExento ? 0 : (c.tasa_iva !== undefined && c.tasa_iva !== null ? parseFloat(c.tasa_iva) : 0.16);
+                    const impuestosArray = esObj === '01' ? [] : [{
+                        id: `tpl_iva_${idx}`,
+                        tipo: 'traslado',
+                        impuesto_sat: '002',
+                        tipo_factor: isExento ? 'Exento' : 'Tasa',
+                        tasa_cuota: tasaIva,
+                        descripcion: isExento ? 'IVA Exento' : `IVA ${Math.round(tasaIva * 10000) / 100}%`
+                    }];
+
+                    return {
+                        id: c.concepto_id || null,
+                        concepto_id: c.concepto_id || null,
+                        es_plantilla: true,
+                        clave_prod_serv: c.clave_prod_serv || '01010101',
+                        clave_unidad: c.clave_unidad || 'H87',
+                        unidad: c.unidad || 'Pieza',
+                        no_identificacion: c.no_identificacion || '',
+                        descripcion: c.descripcion || '',
+                        cantidad: parseFloat(c.cantidad) || 1,
+                        valor_unitario: c.valor_unitario !== undefined && c.valor_unitario !== null ? c.valor_unitario : '',
+                        descuento: parseFloat(c.descuento) || 0,
+                        es_objeto_imp: esObj,
+                        tasa_iva: tasaIva,
+                        tipo_factor_iva: isExento ? 'Exento' : 'Tasa',
+                        cuenta_predial: c.cuenta_predial || '',
+                        retencion_isr: Boolean(c.retencion_isr),
+                        retencion_iva: Boolean(c.retencion_iva),
+                        retencion_isr_tasa: parseFloat(c.retencion_isr_tasa) || 0.10,
+                        Impuestos: impuestosArray,
+                        permitir_editar_descripcion: true
+                    };
+                });
+
+                setPartidas(loadedPartidas);
+                showToast(`Plantilla "${plantillaDataParam.nombre || 'Conceptos'}" cargada con ${loadedPartidas.length} partida(s).`);
             }
         };
 
         loadSourceDocument();
-    }, [activeEmisor, cotizacionIdParam, ordenServicioIdParam]);
+    }, [activeEmisor, cotizacionIdParam, ordenServicioIdParam, plantillaDataParam]);
 
     const resicoApplies = useMemo(() => {
         if (!activeEmisor || !selectedReceptorId) return false;
@@ -722,7 +780,8 @@ export const NuevaFactura = () => {
                     const netImporte = (parseFloat(p.cantidad) || 0) * netPrice - netDesc;
                     
                     return {
-                        concepto_id: p.id,
+                        concepto_id: p.concepto_id !== undefined ? p.concepto_id : p.id,
+                        es_plantilla: Boolean(p.es_plantilla),
                         cantidad: p.cantidad,
                         valor_unitario: netPrice,
                         descuento: netDesc,
@@ -730,8 +789,12 @@ export const NuevaFactura = () => {
                         descripcion: p.descripcion,
                         unidad: p.unidad,
                         clave_unidad: p.clave_unidad,
+                        clave_prod_serv: p.clave_prod_serv,
                         clave_sat: p.clave_prod_serv,
+                        no_identificacion: p.no_identificacion,
                         es_objeto_imp: p.es_objeto_imp || '02',
+                        tasa_iva: p.tasa_iva,
+                        tipo_factor_iva: p.tipo_factor_iva,
                         cuenta_predial: p.cuenta_predial,
                         retencion_isr: resicoApplies ? true : p.retencion_isr,
                         retencion_iva: p.retencion_iva,
@@ -792,7 +855,8 @@ export const NuevaFactura = () => {
                     const netImporte = (parseFloat(p.cantidad) || 0) * netPrice - netDesc;
                     
                     return {
-                        concepto_id: p.id,
+                        concepto_id: p.concepto_id !== undefined ? p.concepto_id : p.id,
+                        es_plantilla: Boolean(p.es_plantilla),
                         cantidad: p.cantidad,
                         valor_unitario: netPrice,
                         descuento: netDesc,
@@ -800,8 +864,12 @@ export const NuevaFactura = () => {
                         descripcion: p.descripcion,
                         unidad: p.unidad,
                         clave_unidad: p.clave_unidad,
+                        clave_prod_serv: p.clave_prod_serv,
                         clave_sat: p.clave_prod_serv,
+                        no_identificacion: p.no_identificacion,
                         es_objeto_imp: p.es_objeto_imp || '02',
+                        tasa_iva: p.tasa_iva,
+                        tipo_factor_iva: p.tipo_factor_iva,
                         cuenta_predial: p.cuenta_predial,
                         retencion_isr: resicoApplies ? true : p.retencion_isr,
                         retencion_iva: p.retencion_iva,
@@ -867,6 +935,7 @@ export const NuevaFactura = () => {
 
             setSourceCotizacion(null);
             setSourceOrdenServicio(null);
+            setSourcePlantillaNombre(null);
 
             // Refrescar series para actualizar el folio en pantalla
             fetchData();
@@ -950,7 +1019,32 @@ export const NuevaFactura = () => {
                 </div>
             </div>
 
-            {/* Banner de Vinculación con Cotización / Orden */}
+            {/* Banner de Vinculación con Cotización / Orden / Plantilla */}
+            {sourcePlantillaNombre && (
+                <div className="mb-6 p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                        <div className="p-2 bg-slate-200/70 text-slate-700 rounded-lg">
+                            <FileText className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <p className="font-bold text-slate-900 text-sm">
+                                Cargado desde Plantilla: <span className="font-semibold text-primary-700">{sourcePlantillaNombre}</span>
+                            </p>
+                            <p className="text-xs text-slate-500">
+                                Puedes ajustar conceptos, agregar impuestos locales, relacionar CFDIs o usar ajuste manual antes de timbrar.
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setSourcePlantillaNombre(null)}
+                        className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+            )}
+
             {sourceCotizacion && (
                 <div className="mb-6 p-4 bg-indigo-50 border border-indigo-200 rounded-xl flex items-center justify-between">
                     <div className="flex items-center gap-3">
