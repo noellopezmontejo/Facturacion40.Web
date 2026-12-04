@@ -143,6 +143,7 @@ export const PlantillasFactura = () => {
     const [showReceptorModal, setShowReceptorModal] = useState(false);
     const [showCatalogoModal, setShowCatalogoModal] = useState(false);
     const [catalogoSearch, setCatalogoSearch] = useState('');
+    const [showPlantillasPanel, setShowPlantillasPanel] = useState(false);
 
     const fetchPlantillas = async () => {
         if (!activeEmisor) return;
@@ -909,26 +910,59 @@ export const PlantillasFactura = () => {
                 </div>
             )}
 
-            {/* Layout principal: Lista lateral de plantillas + Editor */}
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-                {/* Columna Izquierda: Plantillas Guardadas */}
-                <aside className="xl:col-span-3 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-                    <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                            <FolderOpen className="w-4 h-4 text-slate-600" />
-                            <h2 className="text-sm font-bold text-slate-800">Plantillas Guardadas</h2>
-                        </div>
+            {/* Barra horizontal de Plantillas Guardadas (ancho completo, sin comprimir la tabla) */}
+            <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+                <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <button
+                        type="button"
+                        onClick={() => setShowPlantillasPanel(prev => !prev)}
+                        className="inline-flex items-center gap-2 text-left group"
+                    >
+                        <FolderOpen className="w-4 h-4 text-slate-600" />
+                        <span className="text-sm font-bold text-slate-800 group-hover:text-primary-700 transition-colors">
+                            Plantillas Guardadas ({plantillas.length})
+                        </span>
+                        <span className="text-xs text-slate-400">
+                            {showPlantillasPanel ? '▲ Ocultar' : '▼ Ver y cargar'}
+                        </span>
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {plantillas.length > 0 && (
+                            <select
+                                value={activePlantillaId || ''}
+                                onChange={(e) => {
+                                    const id = e.target.value;
+                                    if (!id) {
+                                        handleNuevaPlantilla();
+                                        return;
+                                    }
+                                    const found = plantillas.find(p => String(p.id) === String(id));
+                                    if (found) handleLoadPlantilla(found);
+                                }}
+                                className="max-w-[260px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:border-primary-500"
+                            >
+                                <option value="">-- Cargar plantilla guardada --</option>
+                                {plantillas.map(tpl => (
+                                    <option key={tpl.id} value={tpl.id}>
+                                        {tpl.nombre} ({Array.isArray(tpl.conceptos) ? tpl.conceptos.length : 0} conceptos)
+                                    </option>
+                                ))}
+                            </select>
+                        )}
                         <button
                             type="button"
                             onClick={handleNuevaPlantilla}
-                            className="text-xs font-semibold text-primary-600 hover:text-primary-700 inline-flex items-center gap-1"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-primary-700 bg-primary-50 hover:bg-primary-100 border border-primary-200 rounded-lg transition-colors"
                         >
-                            <Plus className="w-3.5 h-3.5" /> Nueva
+                            <Plus className="w-3.5 h-3.5" /> Plantilla en blanco
                         </button>
                     </div>
+                </div>
 
-                    <div className="p-3 border-b border-slate-100 bg-slate-50/70">
-                        <div className="relative">
+                {showPlantillasPanel && (
+                    <div className="border-t border-slate-200 p-4 bg-slate-50/50 space-y-3">
+                        <div className="relative max-w-sm">
                             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                             <input
                                 type="text"
@@ -938,77 +972,79 @@ export const PlantillasFactura = () => {
                                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-primary-500"
                             />
                         </div>
-                    </div>
 
-                    <div className="divide-y divide-slate-100 max-h-[560px] overflow-y-auto">
                         {loadingPlantillas ? (
-                            <div className="p-6 text-center text-xs text-slate-400">Cargando plantillas...</div>
+                            <div className="py-4 text-center text-xs text-slate-400">Cargando plantillas...</div>
                         ) : filteredPlantillas.length === 0 ? (
-                            <div className="p-6 text-center space-y-1.5">
-                                <FileSpreadsheet className="w-7 h-7 text-slate-300 mx-auto" />
-                                <p className="text-xs font-medium text-slate-600">Sin plantillas guardadas</p>
-                                <p className="text-[11px] text-slate-400">
-                                    Sube un archivo Excel/CSV o captura conceptos y guárdalos para reutilizarlos.
-                                </p>
+                            <div className="py-4 text-center text-xs text-slate-500">
+                                Sin plantillas guardadas aún. Sube un archivo Excel/CSV o captura conceptos y haz clic en "Guardar Plantilla".
                             </div>
                         ) : (
-                            filteredPlantillas.map(tpl => {
-                                const isActive = activePlantillaId === tpl.id;
-                                const count = Array.isArray(tpl.conceptos) ? tpl.conceptos.length : 0;
-                                return (
-                                    <div
-                                        key={tpl.id}
-                                        onClick={() => handleLoadPlantilla(tpl)}
-                                        className={`p-3.5 cursor-pointer transition-colors group ${
-                                            isActive ? 'bg-primary-50/70 border-l-2 border-l-primary-600' : 'hover:bg-slate-50'
-                                        }`}
-                                    >
-                                        <div className="flex items-start justify-between gap-2">
-                                            <div className="min-w-0">
-                                                <p className={`text-xs font-semibold truncate ${isActive ? 'text-primary-900' : 'text-slate-800'}`}>
-                                                    {tpl.nombre}
-                                                </p>
-                                                {tpl.Receptor && (
-                                                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                                                        {tpl.Receptor.rfc} · {tpl.Receptor.razon_social}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-60 overflow-y-auto">
+                                {filteredPlantillas.map(tpl => {
+                                    const isActive = activePlantillaId === tpl.id;
+                                    const count = Array.isArray(tpl.conceptos) ? tpl.conceptos.length : 0;
+                                    return (
+                                        <div
+                                            key={tpl.id}
+                                            onClick={() => {
+                                                handleLoadPlantilla(tpl);
+                                                setShowPlantillasPanel(false);
+                                            }}
+                                            className={`p-3 rounded-lg border cursor-pointer transition-colors group bg-white ${
+                                                isActive
+                                                    ? 'border-primary-500 ring-1 ring-primary-200 bg-primary-50/30'
+                                                    : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                                            }`}
+                                        >
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <p className={`text-xs font-semibold truncate ${isActive ? 'text-primary-900' : 'text-slate-800'}`}>
+                                                        {tpl.nombre}
                                                     </p>
-                                                )}
-                                                <div className="flex items-center gap-2 mt-1.5 text-[10px] text-slate-400">
-                                                    <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded font-medium">
-                                                        {count} {count === 1 ? 'concepto' : 'conceptos'}
-                                                    </span>
-                                                    <span>{tpl.moneda || 'MXN'}</span>
-                                                    <span>{tpl.metodo_pago || 'PUE'}</span>
+                                                    {tpl.Receptor && (
+                                                        <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                                            {tpl.Receptor.rfc} · {tpl.Receptor.razon_social}
+                                                        </p>
+                                                    )}
+                                                    <div className="flex items-center gap-2 mt-1.5 text-[10px] text-slate-500">
+                                                        <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded font-medium">
+                                                            {count} {count === 1 ? 'concepto' : 'conceptos'}
+                                                        </span>
+                                                        <span>{tpl.moneda || 'MXN'}</span>
+                                                        <span>{tpl.metodo_pago || 'PUE'}</span>
+                                                    </div>
+                                                </div>
+                                                <div className="flex items-center gap-0.5 shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => handleDuplicarPlantilla(tpl, e)}
+                                                        title="Duplicar plantilla"
+                                                        className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded"
+                                                    >
+                                                        <Copy className="w-3.5 h-3.5" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => handleEliminarPlantilla(tpl, e)}
+                                                        title="Eliminar plantilla"
+                                                        className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded"
+                                                    >
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
                                                 </div>
                                             </div>
-                                            <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 shrink-0">
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) => handleDuplicarPlantilla(tpl, e)}
-                                                    title="Duplicar plantilla"
-                                                    className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded"
-                                                >
-                                                    <Copy className="w-3.5 h-3.5" />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) => handleEliminarPlantilla(tpl, e)}
-                                                    title="Eliminar plantilla"
-                                                    className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded"
-                                                >
-                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                </button>
-                                            </div>
                                         </div>
-                                    </div>
-                                );
-                            })
+                                    );
+                                })}
+                            </div>
                         )}
                     </div>
-                </aside>
+                )}
+            </div>
 
-                {/* Columna Derecha: Área de Trabajo */}
-                <div className="xl:col-span-9 space-y-5">
+            {/* Área de Trabajo a Ancho Completo */}
+            <div className="space-y-5">
                     {/* Zona Drag & Drop compacta para importar Excel/CSV */}
                     <div
                         onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
@@ -1122,16 +1158,16 @@ export const PlantillasFactura = () => {
                         </div>
 
                         {/* Datos Fiscales del CFDI */}
-                        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                            <div className="md:col-span-5">
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+                            <div className="md:col-span-5 min-w-0">
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                                     Receptor (Cliente) <span className="text-red-500">*</span>
                                 </label>
-                                <div className="flex gap-1.5">
+                                <div className="flex gap-1.5 min-w-0">
                                     <select
                                         value={selectedReceptorId}
                                         onChange={(e) => setSelectedReceptorId(e.target.value)}
-                                        className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500"
+                                        className="flex-1 min-w-0 w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500 truncate"
                                     >
                                         <option value="">-- Selecciona un receptor --</option>
                                         {receptores.map(r => (
@@ -1144,19 +1180,19 @@ export const PlantillasFactura = () => {
                                         type="button"
                                         onClick={() => setShowReceptorModal(true)}
                                         title="Nuevo Receptor"
-                                        className="px-2.5 py-2 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50"
+                                        className="px-2.5 py-2 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 shrink-0"
                                     >
                                         <UserPlus className="w-4 h-4" />
                                     </button>
                                 </div>
                             </div>
 
-                            <div className="md:col-span-4">
+                            <div className="md:col-span-4 min-w-0">
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">Uso CFDI</label>
                                 <select
                                     value={facturaData.uso_cfdi}
                                     onChange={(e) => setFacturaData(prev => ({ ...prev, uso_cfdi: e.target.value }))}
-                                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500"
+                                    className="w-full min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500 truncate"
                                 >
                                     <option value="">-- Seleccionar --</option>
                                     {usosCfdiOpt.map(u => (
@@ -1165,12 +1201,12 @@ export const PlantillasFactura = () => {
                                 </select>
                             </div>
 
-                            <div className="md:col-span-3">
+                            <div className="md:col-span-3 min-w-0">
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">Serie</label>
                                 <select
                                     value={facturaData.serie}
                                     onChange={(e) => setFacturaData(prev => ({ ...prev, serie: e.target.value }))}
-                                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500"
+                                    className="w-full min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500"
                                 >
                                     {seriesDisponibles.length === 0 ? (
                                         <option value="A">Serie A</option>
@@ -1184,7 +1220,7 @@ export const PlantillasFactura = () => {
                                 </select>
                             </div>
 
-                            <div className="md:col-span-3">
+                            <div className="md:col-span-3 min-w-0">
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">Método de Pago</label>
                                 <select
                                     value={facturaData.metodo_pago}
@@ -1196,7 +1232,7 @@ export const PlantillasFactura = () => {
                                             forma_pago: mp === 'PPD' ? '99' : (prev.forma_pago === '99' ? '03' : prev.forma_pago)
                                         }));
                                     }}
-                                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500"
+                                    className="w-full min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500 truncate"
                                 >
                                     {metodosPagoOpt.length === 0 ? (
                                         <>
@@ -1211,13 +1247,13 @@ export const PlantillasFactura = () => {
                                 </select>
                             </div>
 
-                            <div className="md:col-span-4">
+                            <div className="md:col-span-4 min-w-0">
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">Forma de Pago</label>
                                 <select
                                     value={facturaData.forma_pago}
                                     onChange={(e) => setFacturaData(prev => ({ ...prev, forma_pago: e.target.value }))}
                                     disabled={facturaData.metodo_pago === 'PPD'}
-                                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500 disabled:bg-slate-100"
+                                    className="w-full min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500 disabled:bg-slate-100 truncate"
                                 >
                                     {formasPagoOpt.length === 0 ? (
                                         <>
@@ -1233,19 +1269,19 @@ export const PlantillasFactura = () => {
                                 </select>
                             </div>
 
-                            <div className="md:col-span-3">
+                            <div className="md:col-span-3 min-w-0">
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">Fecha Emisión</label>
                                 <input
                                     type="datetime-local"
                                     value={facturaData.fecha}
                                     onChange={(e) => setFacturaData(prev => ({ ...prev, fecha: e.target.value }))}
-                                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500"
+                                    className="w-full min-w-0 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-primary-500"
                                 />
                             </div>
 
-                            <div className="md:col-span-2">
+                            <div className="md:col-span-2 min-w-0">
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">Moneda</label>
-                                <div className="flex gap-1">
+                                <div className="flex gap-1 min-w-0">
                                     <select
                                         value={facturaData.moneda}
                                         onChange={(e) => setFacturaData(prev => ({
@@ -1253,7 +1289,7 @@ export const PlantillasFactura = () => {
                                             moneda: e.target.value,
                                             tipo_cambio: e.target.value === 'MXN' ? '1' : prev.tipo_cambio
                                         }))}
-                                        className="w-full px-2 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                                        className="w-full min-w-0 px-2 py-2 text-xs border border-slate-300 rounded-lg bg-white"
                                     >
                                         <option value="MXN">MXN</option>
                                         <option value="USD">USD</option>
@@ -1266,7 +1302,7 @@ export const PlantillasFactura = () => {
                                             value={facturaData.tipo_cambio}
                                             onChange={(e) => setFacturaData(prev => ({ ...prev, tipo_cambio: e.target.value }))}
                                             placeholder="TC"
-                                            className="w-20 px-2 py-2 text-xs border border-slate-300 rounded-lg"
+                                            className="w-20 shrink-0 px-2 py-2 text-xs border border-slate-300 rounded-lg"
                                         />
                                     )}
                                 </div>
@@ -1349,23 +1385,23 @@ export const PlantillasFactura = () => {
                         </datalist>
 
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse min-w-[1060px]">
+                            <table className="w-full text-left border-collapse min-w-[1360px]">
                                 <thead>
-                                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                                        <th className="py-2.5 pl-4 pr-2 w-8">#</th>
-                                        <th className="py-2.5 px-2 w-28">Clave SAT</th>
-                                        <th className="py-2.5 px-2 w-20">Cve. Unid.</th>
-                                        <th className="py-2.5 px-2 w-24">Unidad</th>
-                                        <th className="py-2.5 px-2 w-24">SKU / Cód.</th>
-                                        <th className="py-2.5 px-2 min-w-[230px]">Descripción</th>
-                                        <th className="py-2.5 px-2 w-20 text-right">Cant.</th>
-                                        <th className="py-2.5 px-2 w-28 text-right">Precio Unit.</th>
-                                        <th className="py-2.5 px-2 w-24 text-right">Desc.</th>
-                                        <th className="py-2.5 px-2 w-24">Obj. Imp.</th>
-                                        <th className="py-2.5 px-2 w-24">IVA</th>
-                                        <th className="py-2.5 px-2 w-24 text-center">Retenc.</th>
-                                        <th className="py-2.5 px-2 w-28 text-right">Importe</th>
-                                        <th className="py-2.5 pl-1 pr-3 w-14"></th>
+                                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                                        <th className="py-2.5 pl-4 pr-2 w-10">#</th>
+                                        <th className="py-2.5 px-2 w-[108px]">Clave SAT</th>
+                                        <th className="py-2.5 px-2 w-[82px]">Cve. Unid.</th>
+                                        <th className="py-2.5 px-2 w-[108px]">Unidad</th>
+                                        <th className="py-2.5 px-2 w-[108px]">SKU / Cód.</th>
+                                        <th className="py-2.5 px-2 min-w-[270px]">Descripción</th>
+                                        <th className="py-2.5 px-2 w-[82px] text-right">Cant.</th>
+                                        <th className="py-2.5 px-2 w-[116px] text-right">Precio Unit.</th>
+                                        <th className="py-2.5 px-2 w-[96px] text-right">Desc.</th>
+                                        <th className="py-2.5 px-2 w-[96px]">Obj. Imp.</th>
+                                        <th className="py-2.5 px-2 w-[94px]">IVA</th>
+                                        <th className="py-2.5 px-2 w-[98px]">Retenc.</th>
+                                        <th className="py-2.5 px-2 w-[120px] text-right">Importe</th>
+                                        <th className="py-2.5 pl-1 pr-3 w-[60px]"></th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -1382,7 +1418,7 @@ export const PlantillasFactura = () => {
 
                                         return (
                                             <tr key={row._uid} className={rowErrs.length > 0 ? 'bg-red-50/30' : 'hover:bg-slate-50/60'}>
-                                                <td className="py-2 pl-4 pr-2 align-top pt-3 text-slate-400 font-mono text-[11px]">
+                                                <td className="py-2.5 pl-4 pr-2 align-top pt-3.5 text-slate-400 font-mono text-[11px] whitespace-nowrap">
                                                     <div className="flex items-center gap-1">
                                                         <span>{idx + 1}</span>
                                                         {rowErrs.length > 0 && (
@@ -1392,21 +1428,21 @@ export const PlantillasFactura = () => {
                                                         )}
                                                     </div>
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <input
                                                         type="text"
                                                         maxLength={8}
                                                         value={row.clave_prod_serv}
                                                         onChange={(e) => updateRow(idx, 'clave_prod_serv', e.target.value.replace(/\D/g, ''))}
                                                         placeholder="84111506"
-                                                        className={`w-full px-2 py-1.5 font-mono text-xs border rounded-md focus:outline-none focus:border-primary-500 ${
+                                                        className={`w-full min-w-[96px] px-2 py-1.5 font-mono text-xs border rounded-md focus:outline-none focus:border-primary-500 ${
                                                             String(row.clave_prod_serv || '').replace(/\D/g, '').length !== 8
                                                                 ? 'border-red-300 bg-red-50/50'
                                                                 : 'border-slate-200 bg-white'
                                                         }`}
                                                     />
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <input
                                                         type="text"
                                                         list="sat-unidades-list"
@@ -1414,51 +1450,51 @@ export const PlantillasFactura = () => {
                                                         value={row.clave_unidad}
                                                         onChange={(e) => updateRow(idx, 'clave_unidad', e.target.value.toUpperCase())}
                                                         placeholder="E48"
-                                                        className="w-full px-2 py-1.5 font-mono text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
+                                                        className="w-full min-w-[70px] px-2 py-1.5 font-mono text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
                                                     />
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <input
                                                         type="text"
                                                         value={row.unidad}
                                                         onChange={(e) => updateRow(idx, 'unidad', e.target.value)}
                                                         placeholder="Servicio"
-                                                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
+                                                        className="w-full min-w-[96px] px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
                                                     />
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <input
                                                         type="text"
                                                         value={row.no_identificacion}
                                                         onChange={(e) => updateRow(idx, 'no_identificacion', e.target.value)}
                                                         placeholder="Opcional"
-                                                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
+                                                        className="w-full min-w-[96px] px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
                                                     />
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <textarea
-                                                        rows={1}
+                                                        rows={2}
                                                         value={row.descripcion}
                                                         onChange={(e) => updateRow(idx, 'descripcion', e.target.value)}
                                                         placeholder="Descripción del bien o servicio..."
-                                                        className={`w-full px-2 py-1.5 text-xs border rounded-md focus:outline-none focus:border-primary-500 resize-y min-h-[30px] ${
+                                                        className={`w-full min-w-[250px] px-2.5 py-1.5 text-xs leading-snug border rounded-md focus:outline-none focus:border-primary-500 resize-y ${
                                                             !String(row.descripcion || '').trim()
                                                                 ? 'border-red-300 bg-red-50/50'
                                                                 : 'border-slate-200 bg-white'
                                                         }`}
                                                     />
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <input
                                                         type="number"
                                                         step="any"
                                                         min="0"
                                                         value={row.cantidad}
                                                         onChange={(e) => updateRow(idx, 'cantidad', e.target.value)}
-                                                        className="w-full px-2 py-1.5 text-xs text-right border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
+                                                        className="w-full min-w-[70px] px-2 py-1.5 text-xs text-right font-mono border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
                                                     />
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <input
                                                         type="number"
                                                         step="any"
@@ -1466,36 +1502,36 @@ export const PlantillasFactura = () => {
                                                         value={row.valor_unitario}
                                                         onChange={(e) => updateRow(idx, 'valor_unitario', e.target.value)}
                                                         placeholder="0.00"
-                                                        className="w-full px-2 py-1.5 text-xs text-right border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
+                                                        className="w-full min-w-[104px] px-2 py-1.5 text-xs text-right font-mono border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
                                                     />
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <input
                                                         type="number"
                                                         step="any"
                                                         min="0"
                                                         value={row.descuento}
                                                         onChange={(e) => updateRow(idx, 'descuento', e.target.value)}
-                                                        className="w-full px-2 py-1.5 text-xs text-right border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
+                                                        className="w-full min-w-[84px] px-2 py-1.5 text-xs text-right font-mono border border-slate-200 rounded-md bg-white focus:outline-none focus:border-primary-500"
                                                     />
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <select
                                                         value={row.es_objeto_imp}
                                                         onChange={(e) => updateRow(idx, 'es_objeto_imp', e.target.value)}
-                                                        className="w-full px-1.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white"
+                                                        className="w-full min-w-[86px] px-1.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white"
                                                     >
                                                         <option value="02">02 - Sí</option>
                                                         <option value="01">01 - No</option>
                                                         <option value="03">03 - No desgl.</option>
                                                     </select>
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
+                                                <td className="py-2.5 px-1.5 align-top">
                                                     <select
                                                         value={getIvaOptionValue(row)}
                                                         onChange={(e) => handleIvaSelectChange(idx, e.target.value)}
                                                         disabled={row.es_objeto_imp === '01'}
-                                                        className="w-full px-1.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white disabled:bg-slate-100"
+                                                        className="w-full min-w-[84px] px-1.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white disabled:bg-slate-100"
                                                     >
                                                         <option value="0.16">16%</option>
                                                         <option value="0.08">8%</option>
@@ -1503,8 +1539,8 @@ export const PlantillasFactura = () => {
                                                         <option value="Exento">Exento</option>
                                                     </select>
                                                 </td>
-                                                <td className="py-2 px-1.5 align-top">
-                                                    <div className="flex flex-col gap-1 items-start pt-0.5 text-[10px] text-slate-600">
+                                                <td className="py-2.5 px-1.5 align-top whitespace-nowrap">
+                                                    <div className="flex flex-col gap-1 items-start pt-0.5 text-[11px] text-slate-600">
                                                         <label className="inline-flex items-center gap-1 cursor-pointer">
                                                             <input
                                                                 type="checkbox"
@@ -1527,10 +1563,10 @@ export const PlantillasFactura = () => {
                                                         </label>
                                                     </div>
                                                 </td>
-                                                <td className="py-2 px-2 align-top pt-3 text-right font-mono font-semibold text-slate-800">
+                                                <td className="py-2.5 px-2 align-top pt-3.5 text-right font-mono font-semibold text-slate-800 whitespace-nowrap">
                                                     ${importeLinea.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                 </td>
-                                                <td className="py-2 pl-1 pr-3 align-top pt-2">
+                                                <td className="py-2.5 pl-1 pr-3 align-top pt-2.5 whitespace-nowrap">
                                                     <div className="flex items-center justify-end gap-0.5">
                                                         <button
                                                             type="button"
@@ -1558,45 +1594,60 @@ export const PlantillasFactura = () => {
                         </div>
                     </div>
 
-                    {/* Card 3: Resumen de Totales y Botones de Emisión */}
-                    <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-5">
-                        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-                            {/* Resumen numérico */}
-                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 flex-1">
-                                <div>
-                                    <span className="block text-[11px] text-slate-500 font-medium">Subtotal</span>
-                                    <span className="text-sm font-bold text-slate-800 font-mono">
-                                        ${totales.subtotal.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </span>
-                                </div>
-                                <div>
-                                    <span className="block text-[11px] text-slate-500 font-medium">Descuento</span>
-                                    <span className="text-sm font-bold text-slate-700 font-mono">
-                                        -${totales.descuento.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </span>
-                                </div>
-                                <div>
-                                    <span className="block text-[11px] text-slate-500 font-medium">IVA Trasladado</span>
-                                    <span className="text-sm font-bold text-slate-800 font-mono">
-                                        +${totales.totalTraslados.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </span>
-                                </div>
-                                <div>
-                                    <span className="block text-[11px] text-slate-500 font-medium">Retenciones</span>
-                                    <span className="text-sm font-bold text-slate-700 font-mono">
-                                        -${totales.totalRetenciones.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </span>
-                                </div>
-                                <div className="col-span-2 sm:col-span-1 border-t sm:border-t-0 sm:border-l border-slate-200 pt-2 sm:pt-0 sm:pl-4">
-                                    <span className="block text-[11px] text-slate-500 font-semibold uppercase">Total ({facturaData.moneda})</span>
-                                    <span className="text-lg font-bold text-slate-900 font-mono">
-                                        ${totales.total.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </span>
-                                </div>
+                    {/* Card 3: Resumen de Totales y Botones de Emisión (2 filas limpias sin solapamiento) */}
+                    <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-5 space-y-4">
+                        {/* Fila 1: Totales fiscales con espacio amplio */}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                            <div className="bg-slate-50 border border-slate-100 rounded-lg px-3.5 py-2.5">
+                                <span className="block text-[11px] text-slate-500 font-medium">Subtotal</span>
+                                <span className="block text-sm font-bold text-slate-800 font-mono whitespace-nowrap mt-0.5">
+                                    ${totales.subtotal.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
+                            <div className="bg-slate-50 border border-slate-100 rounded-lg px-3.5 py-2.5">
+                                <span className="block text-[11px] text-slate-500 font-medium">Descuento</span>
+                                <span className="block text-sm font-bold text-slate-700 font-mono whitespace-nowrap mt-0.5">
+                                    -${totales.descuento.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
+                            <div className="bg-slate-50 border border-slate-100 rounded-lg px-3.5 py-2.5">
+                                <span className="block text-[11px] text-slate-500 font-medium">IVA Trasladado</span>
+                                <span className="block text-sm font-bold text-slate-800 font-mono whitespace-nowrap mt-0.5">
+                                    +${totales.totalTraslados.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
+                            <div className="bg-slate-50 border border-slate-100 rounded-lg px-3.5 py-2.5">
+                                <span className="block text-[11px] text-slate-500 font-medium">Retenciones</span>
+                                <span className="block text-sm font-bold text-slate-700 font-mono whitespace-nowrap mt-0.5">
+                                    -${totales.totalRetenciones.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
+                            <div className="col-span-2 sm:col-span-3 lg:col-span-1 bg-slate-900 text-white rounded-lg px-4 py-2.5">
+                                <span className="block text-[11px] text-slate-300 font-semibold uppercase tracking-wide">
+                                    Total ({facturaData.moneda})
+                                </span>
+                                <span className="block text-base font-bold text-white font-mono whitespace-nowrap mt-0.5">
+                                    ${totales.total.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
+                        </div>
+
+                        {/* Fila 2: Advertencias y Botones de Acción */}
+                        <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                            <div className="min-h-[20px]">
+                                {validationSummary.invalidCount > 0 ? (
+                                    <p className="text-xs text-red-600 flex items-center gap-1.5 font-medium">
+                                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                                        Completa los campos marcados en rojo ({validationSummary.invalidCount} fila(s)) antes de emitir.
+                                    </p>
+                                ) : (
+                                    <p className="text-xs text-slate-500">
+                                        {partidas.length} {partidas.length === 1 ? 'concepto listo' : 'conceptos listos'} para facturar.
+                                    </p>
+                                )}
                             </div>
 
-                            {/* Acciones */}
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <div className="flex flex-wrap items-center justify-end gap-2">
                                 <button
                                     type="button"
                                     onClick={handlePreview}
@@ -1639,15 +1690,7 @@ export const PlantillasFactura = () => {
                                 </button>
                             </div>
                         </div>
-
-                        {validationSummary.invalidCount > 0 && (
-                            <p className="text-[11px] text-red-600 mt-3 flex items-center gap-1.5">
-                                <AlertTriangle className="w-3.5 h-3.5" />
-                                Completa los campos marcados en rojo ({validationSummary.invalidCount} fila(s)) antes de emitir el comprobante.
-                            </p>
-                        )}
                     </div>
-                </div>
             </div>
 
             {/* Modal para agregar concepto desde el catálogo */}
